@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>额度提醒</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="heading">
+      <div class="title"><h1>额度提醒</h1><span id="status">加载中</span></div>
+      <div class="time"><span id="quotaStamp" role="status">正在读取网关密钥…</span>
+        <button class="ghost" id="refresh" title="刷新密钥和额度" aria-label="刷新密钥和额度" disabled>刷新</button>
+      </div>
+    </div>
+    <div class="actions">
+      <label class="switch">提醒总开关<input type="checkbox" id="enabled" role="switch" disabled></label>
+      <button id="mailToggle" aria-expanded="false" aria-controls="mailPanel" disabled>通知设置</button>
+    </div>
+  </header>
+  <div id="notice" role="status" hidden><span></span><button class="ghost" aria-label="关闭提示">关闭</button></div>
+  <button id="retry" hidden>重新加载</button>
+  <div id="settings" hidden>
+    <section id="mailPanel" class="panel" hidden>
+      <div class="sectionHead">
+        <h2>通知渠道</h2>
+        <label class="checkInterval">检查间隔<span class="unit"><input type="number" min="30" max="3600" step="1" id="interval" required value="120"><span>秒</span></span></label>
+      </div>
+      <div class="sectionHead channel">
+        <label class="switch">邮件通知<input type="checkbox" role="switch" id="mailEnabled"></label>
+        <button id="test" class="ghost" disabled><span>发送测试邮件</span></button>
+      </div>
+      <div class="form" id="mailFields">
+        <label>邮箱服务<span class="selectBox"><select id="preset">
+          <option value="qq">QQ 邮箱</option><option value="163">网易 163</option><option value="126">网易 126</option>
+          <option value="gmail">Gmail</option><option value="zoho">Zoho Mail</option><option value="yahoo">Yahoo Mail</option>
+        </select></span></label>
+        <label>发件邮箱<input id="user" type="email" autocomplete="off" placeholder="完整邮箱地址" maxlength="254" spellcheck="false" required></label>
+        <label><span>SMTP 授权码 <small id="stored"></small></span><input id="appCode" type="password" maxlength="1024" autocomplete="new-password"></label>
+        <div class="defaultTo"><div class="labelLine"><label for="to">默认收件人</label><button class="ghost" id="self">用发件邮箱</button></div>
+          <input type="text" inputmode="email" id="to" autocomplete="off" placeholder="多个地址用逗号分隔" spellcheck="false"></div>
+      </div>
+      <p id="hint"></p>
+      <div class="sectionHead channel">
+        <label class="switch">飞书群通知<input type="checkbox" role="switch" id="feishuEnabled"></label>
+        <button id="robotTest" class="ghost" disabled><span>发送测试消息</span></button>
+      </div>
+      <div class="form" id="robotFields">
+        <label><span>机器人 Webhook <small id="webhookStored"></small></span>
+          <input id="webhook" type="password" placeholder="粘贴飞书自定义机器人地址" maxlength="256" autocomplete="new-password" spellcheck="false"></label>
+        <div class="signature">
+          <label class="signOption"><input type="checkbox" id="signed">签名校验 <small id="secretStored"></small></label>
+          <input id="secret" type="password" aria-label="飞书签名密钥" maxlength="256" autocomplete="new-password" placeholder="未开启签名校验" disabled>
+        </div>
+        <label>自定义关键词（可选）<input id="keyword" maxlength="40" placeholder="消息已包含 Magpie 和额度提醒" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="robotFoot">
+        <p class="note" id="robotHint"></p>
+        <label class="signOption" id="removeOption" hidden><input type="checkbox" id="removeFeishu">移除已保存的机器人</label>
+      </div>
+    </section>
+    <section class="list" aria-label="网关密钥用量">
+      <div class="toolbar">
+        <nav id="filters" aria-label="按密钥状态筛选">
+          <button data-view="all" aria-pressed="true">全部<strong>—</strong></button>
+          <button data-view="spent" aria-pressed="false">已耗尽<strong>—</strong></button>
+          <button data-view="high" aria-pressed="false" title="已达到预警阈值，尚未耗尽。未设预警时按 80% 统计">用量偏高<strong>—</strong></button>
+          <button data-view="normal" aria-pressed="false">正常<strong>—</strong></button>
+          <button data-view="picked" aria-pressed="false">已设提醒<strong>—</strong></button>
+        </nav>
+        <div class="tools">
+          <label class="search"><input id="filter" type="search" placeholder="名称或 ID 尾号" aria-label="搜索密钥" autocomplete="off"></label>
+          <label class="sort selectBox"><select id="sort" aria-label="排序">
+            <option value="usage">使用率优先</option><option value="reset">重置时间优先</option><option value="name">名称排序</option>
+          </select></label>
+          <button id="back" type="button" aria-controls="detail">用量清单</button>
+        </div>
+      </div>
+      <div id="batchSettings" class="bulk" hidden>
+        <span id="bulkCount"></span>
+        <button id="batch" class="ghost" aria-expanded="false" aria-controls="batchFields">批量设预警</button>
+        <div id="batchFields" class="bulk" hidden>
+          <span class="unit"><input id="batchPct" type="number" aria-label="批量预警阈值" min="1" max="99" required value="80"><span>%</span></span>
+          <button id="applyBatch" class="primary">应用</button>
+        </div>
+        <button id="batchOn" class="ghost">开启提醒</button>
+        <button id="batchOff" class="ghost">关闭提醒</button>
+        <button id="unmark" class="ghost" aria-label="取消选择">取消选择</button>
+      </div>
+      <div class="workspace">
+        <div class="table">
+          <div class="railHeading"><h2>密钥列表</h2><span id="railCount"></span></div>
+          <div class="titles grid">
+            <label><input id="all" type="checkbox" aria-label="选择当前结果中全部可用密钥">密钥名称</label>
+            <div class="columns"><span>周期</span><span class="amount">已用 / 上限</span><span class="amount">剩余</span><span class="amount">使用率</span><span class="resetHeading">下次重置</span></div>
+            <span class="ruleHead">提醒</span>
+          </div>
+          <div id="rows"></div>
+          <div id="empty" hidden><p></p><button class="ghost" id="clear">清除筛选</button></div>
+          <div id="foot"><span id="count"></span><span title="未设预警时，以 80% 标记用量偏高。"><i></i>竖线表示预警阈值</span></div>
+        </div>
+        <section id="detail" aria-labelledby="detailName" hidden>
+          <div class="dHeading">
+            <h2 id="detailName" tabindex="-1"></h2><span id="detailState"></span>
+            <div id="periods" role="group" aria-label="额度周期和指标"></div>
+          </div>
+          <div id="spread" role="group">
+            <svg class="dial" viewBox="0 0 420 310" aria-hidden="true">
+              <g id="ticks"></g><path id="pin"/>
+              <g text-anchor="middle"><text x="210" y="136" class="gTitle">使用率</text>
+                <text x="208" y="213" id="gNumber"></text>
+                <text x="210" y="264" id="gLegend"></text>
+                <text x="87" y="298" class="axis">0</text><text x="333" y="298" class="axis">100</text>
+              </g>
+            </svg>
+            <dl class="facts">
+              <div><dt id="usedLabel"></dt><dd id="usedDetail"></dd></div>
+              <div><dt>剩余额度</dt><dd id="leftDetail"></dd></div>
+              <div><dt>下次重置</dt><dd id="resetDetail"></dd></div>
+            </dl>
+          </div>
+          <p id="detailNote" hidden></p>
+          <div id="editors"></div>
+        </section>
+      </div>
+    </section>
+  </div>
+</main>
+<div id="changes" hidden>
+  <div class="saveBar">
+    <div class="draft"><strong>有未保存的更改</strong><span id="pending"></span></div>
+    <button id="undo" class="ghost">撤销更改</button>
+    <button id="save" class="primary"><span>保存设置</span></button>
+  </div>
+</div>
+<template id="rule">
+  <article class="item">
+    <div class="grid keyLine">
+      <div class="identity">
+        <input class="mark" type="checkbox">
+        <button class="keyName" aria-controls="detail" aria-expanded="false">
+          <span class="nameText"><b></b><span class="subtitle"><span class="health"></span><small></small></span>
+            <span class="miniTrack"><i></i></span>
+          </span>
+          <span class="miniPct"></span>
+        </button>
+      </div>
+      <div class="quota"></div>
+      <div class="manage">
+        <label class="switch"><input class="pick" type="checkbox" role="switch"></label>
+        <span class="reason" hidden></span>
+        <button class="editRule ghost" aria-controls="detail" aria-expanded="false">详情</button>
+      </div>
+    </div>
+    <div class="editor" hidden>
+      <div class="editorHeading"><h3>提醒规则</h3>
+        <label class="switch">本密钥提醒<input class="detailPick" type="checkbox" role="switch"></label>
+      </div>
+      <div class="ruleFields">
+        <div class="threshold">
+          <label><input type="checkbox" class="warn">用量预警</label>
+          <input class="slider" type="range" min="1" max="99" step="1">
+          <span class="unit"><input class="pct" type="number" min="1" max="99" step="1" required><span>%</span></span>
+        </div>
+        <label class="switch">耗尽通知<input type="checkbox" role="switch" class="spent"></label>
+        <label class="recipientLine">邮件收件人<input class="recipient" inputmode="email" placeholder="留空使用默认收件人" autocomplete="off" spellcheck="false"></label>
+      </div>
+    </div>
+  </article>
+</template>
+<template id="metric">
+  <div class="metric columns">
+    <span class="period"></span>
+    <div class="used"><span class="mobile">已用 </span><b></b><span class="cap"></span></div>
+    <div class="left"><span class="mobile">剩余 </span><b></b></div>
+    <div class="meter"><div class="gauge"><progress max="100" aria-label="额度使用率"></progress><i hidden></i></div><strong></strong></div>
+    <div class="reset"><span class="mobile">下次重置 </span><time></time></div>
+  </div>
+</template>
+<script nonce="NONCE">/*SCRIPT*/</script>
+</body>
+</html>

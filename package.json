@@ -1,0 +1,35 @@
+{
+  "name": "magpie-key-alerts",
+  "version": "0.7.0",
+  "description": "Magpie 网关密钥额度提醒。按原生限额窗口监控用量，通过邮件或飞书群机器人发送预警和耗尽通知。",
+  "type": "module",
+  "license": "MIT",
+  "main": "./service.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NieiR/magpie-key-alerts.git"
+  },
+  "homepage": "https://github.com/NieiR/magpie-key-alerts#readme",
+  "bugs": { "url": "https://github.com/NieiR/magpie-key-alerts/issues" },
+  "keywords": ["magpie", "magpie-plugin", "magpie-page", "gateway", "quota", "alerts", "smtp", "feishu"],
+  "files": ["*.js", "vendor", "page/index.html", "page/launch.js", "page/icon.svg", "ui", "options.example.json", "README.md", "LICENSE"],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node check.js"
+  },
+  "magpie": {
+    "name": "Key Alerts · 额度提醒",
+    "summary": {
+      "zh": "按网关密钥查看已用、剩余与重置时间。达到预警线或额度耗尽时，通过邮件、飞书群机器人通知。",
+      "en": "Track each gateway key's usage, remaining budget and reset time. Get email or Feishu alerts at a threshold and on exhaustion."
+    },
+    "icon": "https://raw.githubusercontent.com/NieiR/magpie-key-alerts/main/page/icon.svg",
+    "hooks": "./key-alerts.hooks.js",
+    "page": {
+      "title": "额度提醒",
+      "file": "./page/index.html",
+      "icon": "./page/icon.svg",
+      "service": { "port": 35053, "option": "pagePort" }
+    }
+  }
+}

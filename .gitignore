@@ -1,0 +1,15 @@
+/page/grant.js
+/page/grant.*.tmp
+/options.json
+/key-alerts/
+/private/
+vault.key
+vault.enc*
+.env
+.env.*
+.npmrc
+node_modules/
+.playwright-cli/
+*.log
+*.pem
+*.tgz

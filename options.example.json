@@ -1,0 +1,25 @@
+{
+  "smtp": {
+    "preset": "qq",
+    "user": "sender@example.com",
+    "passEnv": "MAGPIE_KEY_ALERTS_SMTP_PASS"
+  },
+  "intervalSeconds": 120,
+  "to": [
+    "admin@example.com"
+  ],
+  "keys": [
+    {
+      "id": "000000000000000000000001",
+      "warnAt": 80,
+      "exhausted": true
+    },
+    {
+      "id": "000000000000000000000002",
+      "warnAt": 90,
+      "to": [
+        "team@example.com"
+      ]
+    }
+  ]
+}
