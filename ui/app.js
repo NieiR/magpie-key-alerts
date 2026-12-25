@@ -28,8 +28,18 @@
   }
   $("notice").querySelector("button").onclick = () => notice()
 
+  // A host handover rotates the grant. Re-enter Magpie's protected bootstrap
+  // once, never replay a write or discard unsaved edits.
+  function expired(action) {
+    if ((action === "read" || (action === "usage" && !busy)) && !dirty &&
+      !params.has("renewed") && location.pathname.endsWith("/_magpie/service/")) {
+      location.replace("../../index.html#renew")
+    }
+    throw new Error("页面已过期，请刷新 Magpie。")
+  }
+
   async function api(action, data = {}) {
-    if (!grant) throw new Error("请从 Magpie 侧边栏重新打开额度提醒。")
+    if (!grant) expired(action)
     let response, value
     try {
       response = await fetch("api/" + action, {
@@ -39,7 +49,9 @@
       })
       value = await response.json()
     } catch { throw new Error("未连接到配置服务，请刷新 Magpie 后重试。") }
+    if (response.status === 403) expired(action)
     if (!response.ok) throw new Error(value.error || "保存失败，请稍后再试。")
+    params.delete("renewed")
     return value
   }
 
@@ -168,10 +180,11 @@
     if (win.spent && (rec.data.windows.length > 1 || win.metrics.length > 1) && (win.metrics.length === 1 || m.percent >= 100)) append(period, "small", "已耗尽", "spentNote")
     cell(".used b").textContent = amount(m.kind, m.used)
     cell(".cap").textContent = "/ " + amount(m.kind, m.cap)
-    cell(".left b").textContent = m.kind === "stop" && m.left !== null ? m.left + " 个百分点" : amount(m.kind, m.left)
+    cell(".left b").textContent = win.preview && m.left === null ? "读取中" :
+      m.kind === "stop" && m.left !== null ? m.left + " 个百分点" : amount(m.kind, m.left)
     const reset = cell("time")
     if (win.manual || !win.resetAt) {
-      reset.textContent = win.manual ? "手动重置" : "暂时未知"
+      reset.textContent = win.manual ? "手动重置" : win.preview ? "读取中" : "暂时未知"
     } else {
       const date = new Date(win.resetAt)
       reset.dateTime = date.toISOString()
@@ -243,7 +256,7 @@
     })
   }
 
-  async function refreshUsage() {
+  async function refreshUsage(initial) {
     if (refreshing || !current) return
     clearTimeout(timer)
     refreshing = true
@@ -251,7 +264,7 @@
     $("quotaStamp").textContent = "正在更新额度…"
     const version = current
     try {
-      const data = await api("usage")
+      const data = initial ?? await api("usage")
       if (current !== version) return
       let partial = false
       for (const rec of records.values()) {
@@ -268,7 +281,7 @@
     } catch (error) {
       if (current !== version) return
       for (const rec of records.values()) {
-        if (!lastUpdate && rec.key.enabled !== undefined) showUsage(rec, null)
+        if (rec.key.enabled !== undefined && (!lastUpdate || rec.data?.windows?.some(w => w.preview))) showUsage(rec, null)
       }
       failed = true
       $("quotaStamp").textContent = "更新失败" + (lastUpdate ? " · 保留 " + time(lastUpdate) + " 的用量" : "") +
@@ -524,6 +537,9 @@
   }
 
   function draw(catalog, rules, drafts, previous = new Map(records)) {
+    const { preview, usage } = current
+    delete current.preview
+    delete current.usage
     const detailId = active?.key.id
     active = null
     shownMetrics = null
@@ -563,7 +579,8 @@
       }
       if (key.enabled !== undefined) {
         const old = previous.get(key.id)
-        if (old?.data && key.limited === old.key.limited) showUsage(rec, old.data)
+        if (preview?.[key.id]) showUsage(rec, preview[key.id])
+        else if (old?.data && key.limited === old.key.limited) showUsage(rec, old.data)
         else append(rec.quota, "div", "正在读取额度…", "note")
       }
       for (const [field, label] of [[pick,"启用提醒"], [rec.mark,"批量选择"], [rec.detailPick,"详情中启用提醒"], [rec.slider,"滑动调整阈值"], [warn,"开启预警"], [pct,"预警阈值"], [spent,"耗尽通知"], [recipient,"收件人"]]) {
@@ -587,7 +604,8 @@
     }
     sortRows()
     inspect(records.get(detailId) ?? null, false)
-    void refreshUsage()
+    if (preview && !active && preferDetail && list().some(rec => rec.metrics.length)) updateRows(true)
+    void refreshUsage(usage)
   }
 
   function render(data) {
@@ -779,7 +797,7 @@
     }
   }
   $("refresh").onclick = () => perform(async () => {
-    const data = await api("read")
+    const data = await api("read", { dashboard: true, fresh: true })
     if (current.version !== data.version && dirty) throw new Error("配置已在别处更新，请刷新页面。")
     if (!dirty) render(data)
     else {
@@ -852,6 +870,6 @@
       notice("飞书已接收测试消息，请在对应群聊中查看。")
     } finally { cooldown("robotTest", robotTestUntil) }
   }, "robotTest")
-  $("retry").onclick = () => perform(async () => render(await api("read")))
+  $("retry").onclick = () => perform(async () => render(await api("read", { dashboard: true })))
   $("retry").onclick()
 })()

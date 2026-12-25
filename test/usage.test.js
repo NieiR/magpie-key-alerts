@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { parseLimits } from "../limits.js"
-import { createUsageReader, describeLimit } from "../usage.js"
+import { createUsageReader, describeLimit, previewLimits } from "../usage.js"
 
 const id = "1".repeat(24)
 const sample = (period = "day", stop = "", end = "2026-12-24 00:00") => parseLimits([
@@ -12,6 +12,51 @@ const sample = (period = "day", stop = "", end = "2026-12-24 00:00") => parseLim
   stop && "Stop     at 80% of the account's window, " + stop,
   "State   spent: requests are refused until the limit is reset or raised",
 ].filter(Boolean).join("\n"), id).limits[0]
+
+test("preview accepts only complete common windows and never infers exhaustion from rounded usage", () => {
+  const { windows } = previewLimits("$5.00/$5.00 per week; 120/100 tokens $1.00/$2.50 per day (spent until 12-26 00:00)")
+  assert.deepEqual(windows.map(w => [w.label, w.spent, w.preview]), [["每周",false,true],["每日",true,true]])
+  assert.equal(windows[0].metrics[0].left, null)
+  assert.equal(windows[1].metrics[0].left, 0)
+  assert.equal(previewLimits("0/100 tokens in total").windows[0].manual, true)
+  for (const text of ["$1.00/$5.00 per week; private@example.com", "0/10 tokens per day on private/model",
+    "1/10 tokens every 5 hours", "9007199254740992/100 tokens per day", "per week", "10%/20% of the account per x"]) {
+    assert.equal(previewLimits(text), undefined)
+  }
+})
+
+test("the first response includes fast daily totals without waiting for slow detailed limits", async () => {
+  const other = "b".repeat(24)
+  let finish
+  const read = createUsageReader(async onLimit => {
+    onLimit(id, "0/10 tokens per day")
+    return [{ id, limited: true }, { id: other, limited: false }]
+  }, {
+    read: () => new Promise(resolve => { finish = resolve }),
+    today: async () => new Map([[other, { tokens: 17, cost: 0.02, unpriced: 0 }]]),
+  })
+  const { preview } = await read.open()
+  assert.equal(preview[other].today.tokens, 17)
+  assert.equal(preview[id].windows[0].metrics[0].used, 0)
+  finish({ limits: [sample()] })
+  assert.equal((await read()).keys[id].windows[0].metrics[0].used, 1250)
+})
+
+test("failed catalog is retried and a cached result never crosses the reported reset", async () => {
+  const reset = new Date(2026,11,24).valueOf()
+  let clock = reset - 1000, calls = 0
+  const read = createUsageReader(async () => {
+    if (++calls === 1) throw new Error("offline")
+    return [{ id, limited: true }]
+  }, { now: () => clock, read: async () => ({ limits: [sample()] }) })
+  await assert.rejects(read.open(), /offline/)
+  await read()
+  await read()
+  assert.equal(calls, 2)
+  clock = reset
+  await read()
+  assert.equal(calls, 3)
+})
 
 test("preserves reported balances, overruns, multiple cycles, scope and local reset time", () => {
   const day = describeLimit({ ...sample(), models: "openai/*" })

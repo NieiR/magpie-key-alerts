@@ -4,7 +4,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { createSettings } from "../settings.js"
-import { createHandler } from "../service.js"
+import { createHandler, listenWhenFree } from "../service.js"
 import { parseOptions } from "../options.js"
 
 const id = "111111111111111111111111"
@@ -150,6 +150,69 @@ test("web 163 preset uses the same TLS endpoint for monitoring and a test", asyn
   assert.equal(active.smtp.port, 994)
   await run("test", { version: reply.version })
   assert.deepEqual(delivery, active.smtp)
+})
+
+test("a retiring host can hold the port for ten minutes before the next monitor takes over", async () => {
+  let elapsed = 0, ready = 0, retry, attempts = 0
+  const messages = []
+  const occupied = Object.assign(new Error("private details"), { code: "EADDRINUSE" })
+  listenWhenFree(() => {
+    attempts++
+    if (elapsed < 600_000) throw occupied
+  }, () => { ready++ }, {
+    log: text => messages.push(text),
+    schedule(fn, ms) {
+      assert.ok(ms > 0 && ms <= 5000)
+      assert.equal(retry, undefined)
+      retry = () => { elapsed += ms; fn() }
+      return { unref() {} }
+    },
+  })
+  while (retry && attempts < 200) {
+    assert.equal(ready, 0)
+    const run = retry
+    retry = undefined
+    run()
+  }
+  assert.equal(ready, 1)
+  assert.equal(retry, undefined)
+  assert.ok(messages.length < 6)
+  assert.doesNotMatch(messages.join(""), /private/)
+})
+
+test("dashboard previews and reopens share results while manual refresh and save recheck the catalog", async t => {
+  let calls = 0, scans = 0, clock = 1000
+  const run = await createSettings(await temp(t), {}, () => {}, {
+    catalog: async onLimit => {
+      calls++
+      onLimit?.(id, "$4.50/$5.00 per week")
+      return catalog()
+    },
+    now: () => clock,
+    usageOptions: { read: async () => {
+      scans++
+      return { limits: [{ period: "week", reset: "2030-01-07 00:00", tokens: { capped: false },
+        cost: { used: 4.5, cap: 5, left: 0.49, capped: true }, spent: false }] }
+    } },
+  })
+  const open = fresh => run("read", { dashboard: true, fresh })
+  const [first, second] = await Promise.all([open(), open()])
+  assert.deepEqual(first, second)
+  const summary = first.preview[id].windows[0]
+  assert.equal(summary.metrics[0].percent, 90)
+  assert.equal(summary.metrics[0].left, null)
+  const data = await run("usage", {})
+  assert.equal(data.keys[id].windows[0].metrics[0].left, 0.49)
+  clock += 14_999
+  assert.deepEqual((await open()).usage, data)
+  assert.deepEqual([calls, scans], [1, 1])
+  await open(true)
+  await run("usage", {})
+  assert.deepEqual([calls, scans], [2, 2])
+  clock += 15_000
+  await run("usage", {})
+  await run("save", request)
+  assert.deepEqual([calls, scans], [4, 3])
 })
 
 test("page server refuses wrong hosts, origins, grants and content types before dispatch", async () => {

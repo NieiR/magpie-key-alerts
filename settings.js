@@ -134,16 +134,19 @@ export async function createSettings(dir, legacy, activate, {
       settings: saved?.settings ?? prior, legacy: !saved && Boolean(prior) }
   }
 
-  async function keys() {
-    try { return await catalog() }
+  async function keys(onLimit) {
+    try { return await catalog(onLimit) }
     catch { throw new PageError(503, "暂时无法读取网关密钥，请稍后刷新。") }
   }
 
-  const usage = createUsageReader(keys, usageOptions)
+  const usage = createUsageReader(keys, { now, ...usageOptions })
   let changing = false
   let testAt = -Infinity, robotTestAt = -Infinity
   return async function handle(action, body) {
-    if (action === "read") return { catalog: await keys(), ...view() }
+    if (action === "read") {
+      const data = body?.dashboard === true ? await usage.open(body.fresh === true) : { catalog: await keys() }
+      return { ...data, ...view() }
+    }
     if (action === "usage") return usage()
     if (!body || body.version !== (saved?.version ?? "")) {
       throw new PageError(409, "配置已在别处更新，请重新加载页面后再操作。")

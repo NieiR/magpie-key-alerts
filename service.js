@@ -63,7 +63,35 @@ export function createHandler({ address, grant, html, handle }) {
   }
 }
 
-export default async function init({ directory }, options = {}) {
+// Magpie can keep a retiring host alive for minutes to finish active calls.
+// Retry for the lifetime of this host, without keeping it alive on our own.
+export function listenWhenFree(listen, ready, {
+  schedule = setTimeout, log = message => console.warn("[magpie-key-alerts] " + message),
+} = {}) {
+  let failures = 0
+  function attempt() {
+    try {
+      listen()
+    } catch (error) {
+      failures++
+      if (failures === 1 || failures === 30 || failures % 120 === 0) {
+        const reason = error?.code === "EADDRINUSE" ? "被占用" : "不可用"
+        log("本地配置端口" + reason + "，将继续重试。")
+      }
+      schedule(attempt, failures < 30 ? 1000 : 5000).unref?.()
+      return
+    }
+    if (failures) log("已接管本地配置端口。")
+    return ready()
+  }
+  return attempt()
+}
+
+// Magpie treats every exported function as a legacy entry point unless
+// we explicitly identify the server. Helpers must never start on their own.
+export default { server: init }
+
+async function init({ directory }, options = {}) {
   // Non-serving Magpie CLI processes get an ephemeral service port.
   const { pagePort, ...legacy } = options ?? {}
   if (pagePort != null && Number(pagePort) !== port) return {}
@@ -76,16 +104,11 @@ export default async function init({ directory }, options = {}) {
       if (!handle) throw new PageError(503, "配置正在加载，请稍后刷新。")
       return handle(...args)
     } })
-  // A host being replaced can hold the port briefly while draining.
-  async function bind(attempt) {
-    try {
-      Bun.serve({ hostname: host, port, fetch, development: false, reusePort: false,
-        maxRequestBodySize: 65536, idleTimeout: 45 })
-    } catch {
-      if (attempt < 30) setTimeout(() => void bind(attempt + 1), 1000).unref()
-      else console.warn("[magpie-key-alerts] 本地配置端口不可用。")
-      return
-    }
+  // Only the listener owns the grant and starts the notification monitor.
+  await listenWhenFree(() => Bun.serve({
+    hostname: host, port, fetch, development: false, reusePort: false,
+    maxRequestBodySize: 65536, idleTimeout: 45,
+  }), async () => {
     try {
       // Only the Magpie-served bootstrap can read this file. Never serve
       // it on the loopback API or put it in the release archive.
@@ -96,7 +119,6 @@ export default async function init({ directory }, options = {}) {
     } catch {
       console.warn("[magpie-key-alerts] 无法初始化配置，请检查插件目录和本机加密配置。")
     }
-  }
-  await bind(0)
+  })
   return {}
 }

@@ -1,6 +1,6 @@
 {
   "name": "magpie-key-alerts",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Magpie 网关密钥额度提醒。按原生限额窗口监控用量，通过邮件或飞书群机器人发送预警和耗尽通知。",
   "type": "module",
   "license": "MIT",

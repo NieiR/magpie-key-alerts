@@ -30,7 +30,12 @@ function isolated(root) {
 async function exercise(env, options, verify) {
   const preload = process.env.MAGPIE_TEST_PRELOAD
   const args = preload ? ["run", "--preload", preload, host] : [host]
-  const child = spawn(bun, args, { env, cwd: env.HOME, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] })
+  const child = spawn(bun, args, { env, cwd: env.HOME, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
+  // The CLI host gets pagePort 0. No service or retry loop should run there.
+  let listenerWarning = false
+  createInterface({ input: child.stderr }).on("line", line => {
+    if (line.includes("[magpie-key-alerts] 本地配置端口")) listenerWarning = true
+  })
   const closed = once(child, "close")
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   let seq = 0
@@ -62,6 +67,7 @@ async function exercise(env, options, verify) {
     await verify()
     const states = await rpc("gatewayStates", {})
     assert.equal(states[pkg.name].failures, 0)
+    assert.equal(listenerWarning, false)
   } finally {
     child.stdin.end()
     const timer = setTimeout(() => child.kill(), 2000)

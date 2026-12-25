@@ -10,7 +10,7 @@ function invalid() {
   throw new Error("unrecognized gateway-key list output")
 }
 
-export function parseKeyCatalog(output) {
+export function parseKeyCatalog(output, onLimit) {
   const [header, ...rows] = output.trimEnd().split(/\r?\n/)
   if (!HEADER.test(header)) invalid()
   const nameAt = header.indexOf("NAME")
@@ -34,11 +34,12 @@ export function parseKeyCatalog(output) {
     const limit = cell(limitAt, modelsAt)
     if (!isKeyId(id) || seen.has(id) || !state || !limit) invalid()
     seen.add(id)
+    if (limit !== "-") onLimit?.(id, limit)
     return { id, name, enabled: state === "enabled" || state.startsWith("until "), limited: limit !== "-" }
   })
 }
 
-export async function listKeys() {
+export async function listKeys(onLimit) {
   const exe = process.env.MAGPIE_EXE || (process.platform === "win32" ? "magpie.exe" : "magpie")
   let output
   try {
@@ -50,5 +51,5 @@ export async function listKeys() {
     // Child-process errors can contain the full table and diagnostic text.
     throw new Error("gateway-key list failed")
   }
-  return parseKeyCatalog(output)
+  return parseKeyCatalog(output, onLimit)
 }

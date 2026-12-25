@@ -9,6 +9,8 @@ magpie.ready.then(() => {
     document.querySelector("#status").textContent = "请通过 HTTPS 或本机回环地址打开管理端，再配置通知渠道。"
     return
   }
-  url.hash = new URLSearchParams({ grant: window.alertsGrant, theme: magpie.theme.dark ? "dark" : "light" })
+  const params = new URLSearchParams({ grant: window.alertsGrant, theme: magpie.theme.dark ? "dark" : "light" })
+  if (location.hash === "#renew") params.set("renewed", "1")
+  url.hash = params
   location.replace(url.href)
 }).catch(() => { document.querySelector("#status").textContent = "配置页面加载失败，请刷新 Magpie。" })
